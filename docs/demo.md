@@ -171,14 +171,81 @@ T5 `/redact`、T6 `/timeline` 的 TUI 截图附在对应 PR 正文里，未纳�
 
 ## 6. 复跑记录
 
-干净检出的实际输出见提交说明与本 PR 评论；复验人按 README 的“08 验收命令”一节执行，预期结果：
+### 6.1 干净检出（本机实测）
 
-```text
-./pi-test.ps1 --version   → 1.5.2
-node scripts/demo-stale.mjs → 演示结论：基于过期内容的写入被拦住…
-/undo（空会话）           → 没有可撤销的记录（本会话还没有写入历史）
-/timeline（空会话）       → 还没有工具调用记录
-/stale（空会话）          → 没有过期引用（已跟踪 0 个文件）
+```powershell
+git clone --branch docs/runbook <仓库地址> pi-verify
+cd pi-verify
+npm install --ignore-scripts      # added 335 packages in 2m
+./pi-test.ps1 --version
+node scripts/demo-stale.mjs
 ```
 
-与基线 `c3cc91632` 的同一操作对比：原版没有以上命令，正常编辑流程不受影响。
+实际输出：
+
+```text
+=== 1) --version ===
+1.5.2
+
+=== 2) demo-stale ===
+实践 07 演示：/stale 读取后外部修改，写前拦截
+
+── 第 1 步：Pi 读取 demo.txt
+  读取内容：第一版
+  已记录该文件的内容哈希（9 B）
+
+── 第 2 步：外部进程修改 demo.txt（模拟别人在你读完之后改了文件）
+  磁盘内容：第一版外部改动
+  大小变化：9 B → 21 B
+
+── 第 3 步：Pi 想用 write 覆盖 demo.txt
+  已拦截：文件已被外部修改：demo.txt（9 B → 21 B），第 1 轮读取。请重新 read 该文件后再写入。
+  文件未被修改，仍是：第一版外部改动
+
+── 第 4 步：执行 /stale 查看过期引用
+  demo.txt  9 B → 21 B  第 1 轮读取
+
+演示结论：基于过期内容的写入被拦住，/stale 能列出这条过期引用。
+
+=== 3) 扩展文件 ===
+dry-run.ts, redact.ts, replay.ts, stale.ts, timeline.ts, undo.ts
+
+=== 4) 注册的命令 ===
+dry-run, redact, replay, stale, timeline, undo
+```
+
+启动后命令补全里还会看到 `/ir`、`/tui`，那是此前实践留下的两个扩展，不属于本次六个交付。
+
+### 6.2 干净检出踩到的坑（已修）
+
+第一次干净检出时 `./pi-test.ps1` 直接失败：
+
+```text
+Error [ERR_MODULE_NOT_FOUND]: Cannot find module
+'...\packages\ai\src\providers\data\.manifest.json'
+imported from ...\packages\ai\src\providers\all.ts
+```
+
+原因是 `packages/ai/src/providers/data/` 被 `.gitignore` 排除，模型目录要靠 `npm run hydrate:model-data` 联网生成；本机到 pi.dev 的连接会超时：
+
+```text
+ConnectTimeoutError: Connect Timeout Error (attempted addresses: 172.67.221.13:443)
+```
+
+处理：把生成好的 44 个模型目录文件（约 1 MB）随仓库提交，干净检出不再需要联网。已实测：补上该目录后同一条命令输出 `1.5.2`，演示脚本正常。
+
+### 6.3 与原版同一操作的对比
+
+原版检出 `c3cc91632` 在同样“读后文件被外部改”的操作下直接覆盖，无提示；小组版拦下并给出三选一（见 2.1）。其余五个命令原版不存在。
+
+### 6.4 待复验人确认
+
+按 README 的“08 验收命令”一节执行，预期：
+
+```text
+./pi-test.ps1 --version     → 1.5.2
+node scripts/demo-stale.mjs → 演示结论：基于过期内容的写入被拦住…
+/undo（空会话）             → 没有可撤销的记录（本会话还没有写入历史）
+/timeline（空会话）         → 还没有工具调用记录
+/stale（空会话）            → 没有过期引用（已跟踪 0 个文件）
+```
