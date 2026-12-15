@@ -15,6 +15,7 @@
 | 系统 | Windows / macOS / Linux | Windows 11 |
 | 终端 | 需要真终端（TUI 命令依赖上下键与 Esc） | Windows Terminal |
 | 模型 | 任一 Pi 支持的 provider | 按个人配置 |
+| 网络 | 构建时能访问 models.dev / OpenRouter 等目录源 | 按个人环境，必要时设 `HTTPS_PROXY` |
 
 ## 2. 安装
 
@@ -22,12 +23,14 @@
 git clone https://github.com/<你的账号>/pi-hunnu-2026.git
 cd pi-hunnu-2026
 npm install --ignore-scripts
-npm run hydrate:model-data
+npm run build
 ```
 
 `--ignore-scripts` 是必须的：本仓库的依赖安装不跑生命周期脚本，去掉它会在部分机器上触发额外的原生依赖编译。
 
-`hydrate:model-data` 拉取模型目录（`packages/ai/src/providers/data/`），需要能访问 pi.dev。仓库里不带这份数据，跳过这步启动会报 `ERR_MODULE_NOT_FOUND ... .manifest.json`。
+`npm run build` 不能省：`npm install` 只装依赖、不构建 workspace 包。跳过它时 `@earendil-works/pi-tui` 没有 `dist`，`/timeline` 会报 `ERR_MODULE_NOT_FOUND ... pi-tui\dist\index.js`。
+
+`build` 会顺带跑 `packages/ai` 的 `generate-models` 拉取模型目录（models.dev / OpenRouter 等，落到 `packages/ai/src/providers/data/`），所以需要联网；网络不通会 `ECONNRESET` 中断构建，国内网络先设 `HTTPS_PROXY`（Node 24+ 也可用 `NODE_USE_ENV_PROXY=1`）。已经有模型目录、只想离线重建时用 `npm run build:offline`。
 
 ## 3. 启动与版本确认
 
@@ -43,7 +46,7 @@ macOS / Linux：
 ./pi-test.sh
 ```
 
-确认版本（需先执行过上面的 `hydrate:model-data`）：
+确认版本（需先执行过上面的 `npm run build`）：
 
 ```powershell
 ./pi-test.ps1 --version
@@ -259,7 +262,9 @@ node scripts/demo.mjs stale     # 单跑；其余场景名：redact / timeline /
 | --- | --- | --- |
 | `/stale` 等命令不存在 | 项目未被信任，扩展未加载 | 启动时加 `-a`，或首次启动选信任；再 `/reload` |
 | `--version` 不是 1.5.2 | 拉的不是预期分支 | `git switch main && git pull` |
-| 启动报 `ERR_MODULE_NOT_FOUND ... .manifest.json` | 没拉模型目录 | `npm run hydrate:model-data`（需能访问 pi.dev） |
+| 启动报 `ERR_MODULE_NOT_FOUND ... pi-tui\dist\index.js` | 没构建 workspace 包 | `npm run build` |
+| 启动报 `ERR_MODULE_NOT_FOUND ... .manifest.json` | 模型目录没拉到 | `npm run build`（联网），或 `npm run hydrate:model-data` |
+| 构建卡在 `generate-models` 后 `ECONNRESET` | 拉模型目录时网络不通 | 设 `HTTPS_PROXY` 后重跑 `npm run build` |
 | 改了扩展没生效 | 没重载 | Pi 里 `/reload` |
 | `/timeline` 提示“还没有工具调用记录” | 本会话还没调用过工具 | 先让 Pi 读个文件再看 |
 | 演示脚本报断言失败（`✗`） | 对应扩展被改动，或事件名对不上 | 按提示的场景名查对应 `.ts`，如 `git diff .pi/extensions/stale.ts` |

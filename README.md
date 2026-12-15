@@ -18,15 +18,18 @@ Use Pi [interactively](packages/coding-agent/docs/usage.md), automate it in [pri
 
 在 Pi 之上补了 6 个扩展命令，源码在 `.pi/extensions/`。改版对比见 [docs/演示与对比记录.md](docs/%E6%BC%94%E7%A4%BA%E4%B8%8E%E5%AF%B9%E6%AF%94%E8%AE%B0%E5%BD%95.md)，逐条说明与排错见 [docs/runbook.md](docs/runbook.md)。
 
-**环境**：Node.js ≥ 22.19；需要真终端，TUI 命令依赖上下键与 Esc。首次运行前先 `npm run hydrate:model-data` 拉取模型目录（需能访问 pi.dev）。
+**环境**：Node.js ≥ 22.19；需要真终端，TUI 命令依赖上下键与 Esc。构建阶段会联网拉取模型目录（models.dev / OpenRouter 等），网络不通会 `ECONNRESET` 中断，国内网络先设 `HTTPS_PROXY`（Node 24+ 也可用 `NODE_USE_ENV_PROXY=1`）。
 
 **安装与启动**：
 
 ```powershell
 npm install --ignore-scripts
+npm run build              # 构建 workspace 包，顺带拉取模型目录（需联网）
 ./pi-test.ps1 --version    # 1.5.2
 ./pi-test.ps1              # 启动；macOS / Linux 用 ./pi-test.sh
 ```
+
+`npm install --ignore-scripts` 不构建 workspace 包：跳过 `npm run build` 直接启动时，`/timeline` 会报 `ERR_MODULE_NOT_FOUND ... pi-tui\dist\index.js`（该扩展直接 import `@earendil-works/pi-tui`），模型目录缺失则报 `ERR_MODULE_NOT_FOUND ... .manifest.json`。已有模型目录、只想离线重建时用 `npm run build:offline`。
 
 **扩展加载**：项目被信任后 `.pi/extensions/*.ts` 自动加载（首次启动选“信任”，或加 `-a`），改完输 `/reload`；只验证单个扩展用 `--extension .pi/extensions/stale.ts`。
 
