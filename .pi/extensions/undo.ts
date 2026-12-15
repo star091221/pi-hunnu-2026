@@ -44,7 +44,7 @@ interface UndoPlan {
 	/** Snapshot taken before the oldest undone turn. */
 	before: Buffer | null;
 	/** Hash after the newest undone turn, used to detect external edits. */
-	expectedHash: string;
+	expectedHash: string | undefined;
 }
 /** One entry per turn that changed at least one file. */
 const turns = new Map<number, Map<string, FileChange>>();
@@ -132,6 +132,12 @@ export default function undoExtension(pi: ExtensionAPI) {
 		turnSeq++;
 	});
 
+	// `/new` starts a clean session; undo history must not leak across it.
+	pi.on("session_start", () => {
+		turns.clear();
+		turnSeq = 0;
+	});
+
 	// Snapshot before the tool runs, otherwise the original bytes are gone.
 	pi.on("tool_call", async (event, ctx) => {
 		if (event.toolName !== "write" && event.toolName !== "edit") return;
@@ -203,6 +209,21 @@ export default function undoExtension(pi: ExtensionAPI) {
 
 			const targets = finished.slice(0, count);
 
+			// Esc (undefined) must cancel the whole undo, not silently skip.
+			const askConflict = async (change: UndoPlan): Promise<"restore" | "skip" | "cancel"> => {
+				if (!ctx.hasUI) return "skip";
+
+				const choice = await ctx.ui.select(`文件已被外部修改：${change.displayPath}`, [
+					CHOICE_SKIP,
+					CHOICE_FORCE,
+					CHOICE_CANCEL,
+				]);
+
+				if (choice === CHOICE_FORCE) return "restore";
+				if (choice === CHOICE_SKIP) return "skip";
+				return "cancel";
+			};
+
 			// Newest turn first. A file touched in several turns is compared
 			// against the newest post-write hash, but restored to the snapshot
 			// taken before the oldest of those turns.
@@ -224,43 +245,52 @@ export default function undoExtension(pi: ExtensionAPI) {
 				}
 			}
 
-			const restore: UndoPlan[] = [];
+			const pending: UndoPlan[] = [];
 			let skipped = 0;
 
 			for (const change of plan.values()) {
 				const now = await currentHash(change.path);
 				if (now === change.expectedHash) {
-					restore.push(change);
+					pending.push(change);
 					continue;
 				}
 
-				if (!ctx.hasUI) {
-					skipped++;
-					continue;
-				}
-
-				const choice = await ctx.ui.select(`文件已被外部修改：${change.displayPath}`, [
-					CHOICE_SKIP,
-					CHOICE_FORCE,
-					CHOICE_CANCEL,
-				]);
-
-				if (choice === CHOICE_CANCEL) {
+				const decision = await askConflict(change);
+				if (decision === "cancel") {
 					ctx.ui.notify("已取消撤销，未做任何修改", "info");
 					return;
 				}
+				if (decision === "restore") {
+					change.expectedHash = now;
+					pending.push(change);
+				} else skipped++;
+			}
 
-				if (choice === CHOICE_FORCE) {
-					restore.push(change);
-				} else {
-					skipped++;
+			// A dialog can stay open for a while; verify again right before the
+			// disk changes, so edits made during the dialogs are not overwritten.
+			const ready: UndoPlan[] = [];
+			for (const change of pending) {
+				const now = await currentHash(change.path);
+				if (now === change.expectedHash) {
+					ready.push(change);
+					continue;
 				}
+
+				const decision = await askConflict(change);
+				if (decision === "cancel") {
+					ctx.ui.notify("已取消撤销，未做任何修改", "info");
+					return;
+				}
+				if (decision === "restore") {
+					change.expectedHash = now;
+					ready.push(change);
+				} else skipped++;
 			}
 
 			let restored = 0;
 			let deleted = 0;
 
-			for (const change of restore) {
+			for (const change of ready) {
 				try {
 					if (change.before === null) {
 						await unlink(change.path);
