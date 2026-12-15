@@ -3,21 +3,18 @@
 本目录记录实践 07 的交付物：在 Pi 之上补充的 6 个命令扩展。目标是**没参与开发的人也能照着跑通**。
 
 - 源码：`.pi/extensions/` 下的 `stale.ts`、`redact.ts`、`timeline.ts`、`undo.ts`、`dry-run.ts`、`replay.ts`
-- 演示脚本：`scripts/demo-stale.mjs`
-- 需求与任务拆分：Issue #2、#3–#13
+- 演示脚本：`scripts/demo.mjs`
 
 ---
 
 ## 1. 环境要求
 
 | 项目 | 要求 | 本次验证环境 |
-|------|------|--------------|
+| --- | --- | --- |
 | Node.js | ≥ 22.19 | v22.23.2 |
 | 系统 | Windows / macOS / Linux | Windows 11 |
 | 终端 | 需要真终端（TUI 命令依赖上下键与 Esc） | Windows Terminal |
 | 模型 | 任一 Pi 支持的 provider | 按个人配置 |
-
-Node 版本不够会直接起不来（扩展用到原生 `fetch` 与较新的 ESM 行为）。
 
 ## 2. 安装
 
@@ -25,11 +22,12 @@ Node 版本不够会直接起不来（扩展用到原生 `fetch` 与较新的 ES
 git clone https://github.com/<你的账号>/pi-hunnu-2026.git
 cd pi-hunnu-2026
 npm install --ignore-scripts
+npm run hydrate:model-data
 ```
 
 `--ignore-scripts` 是必须的：本仓库的依赖安装不跑生命周期脚本，去掉它会在部分机器上触发额外的原生依赖编译。
 
-模型目录快照 `packages/ai/src/providers/data/` 已随仓库提交。缺了它启动会报 `Cannot find module .../providers/data/.manifest.json`；正常检出不会缺，需要刷新时执行 `npm run hydrate:model-data`（要能访问 pi.dev）。
+`hydrate:model-data` 拉取模型目录（`packages/ai/src/providers/data/`），需要能访问 pi.dev。仓库里不带这份数据，跳过这步启动会报 `ERR_MODULE_NOT_FOUND ... .manifest.json`。
 
 ## 3. 启动与版本确认
 
@@ -45,7 +43,7 @@ macOS / Linux：
 ./pi-test.sh
 ```
 
-确认版本：
+确认版本（需先执行过上面的 `hydrate:model-data`）：
 
 ```powershell
 ./pi-test.ps1 --version
@@ -71,7 +69,7 @@ macOS / Linux：
 ## 5. 六个命令一览
 
 | 命令 | 作用 | 触发方式 | 交互 |
-|------|------|----------|------|
+| --- | --- | --- | --- |
 | `/stale` | 列出本会话读取过、但之后被外部改过的文件 | `/stale`；`/stale clear` 清空记录 | 对话框或通知 |
 | `/redact` | 发送前把密钥、token 等敏感信息替换为 `[REDACTED:规则名]` | `/redact` 查看状态；`/redact on`、`/redact off` | 状态栏 + 通知 |
 | `/timeline` | 最近工具调用耗时条形图与按工具汇总 | `/timeline`（默认 15 条）、`/timeline 40` | TUI 面板，Enter / Esc 关闭 |
@@ -85,7 +83,7 @@ macOS / Linux：
 
 ### 6.1 `/stale`：读后被外部改过，写前拦截
 
-示例输入（让 Pi 做事，而不是打命令）：
+示例输入：
 
 ```text
 先用 read 读 demo.txt，然后我用别的编辑器改了它，再让 Pi 写入
@@ -118,6 +116,29 @@ macOS / Linux：
 
 没有过期引用时提示 `没有过期引用（已跟踪 N 个文件）`。
 
+清空记录：
+
+```text
+/stale clear
+→ 已清空 1 条记录
+```
+
+清空后再查，回到空态：
+
+```text
+/stale
+→ 没有过期引用（已跟踪 0 个文件）
+```
+
+参数写错时只给用法，不动记录：
+
+```text
+/stale foo
+→ 用法：/stale 列出记录，/stale clear 清空记录
+```
+
+跟踪范围：只记录 `read` 成功读过的文件（`write`、`edit` 成功后把新内容作为基线）；单个文件超过 5 MB 不记录；最多保留 200 条，超出按最久未用淘汰。
+
 ### 6.2 `/redact`：发送前脱敏
 
 ```text
@@ -129,7 +150,7 @@ macOS / Linux：
 开启后，输入里的敏感内容会被替换成 `[REDACTED:规则名]`，并提示 `已脱敏 N 处敏感内容`，状态栏显示 `已脱敏 N 处`。命中规则：
 
 | 规则名 | 命中内容 |
-|--------|----------|
+| --- | --- |
 | `api_key` | `api_key: xxx`、`api-key=xxx` 这类赋值（保留键名遮值） |
 | `env_value` | `KEY=xxx`、`TOKEN=`、`DB_PASSWORD=` 等环境变量赋值（保留键名遮值） |
 | `openai_key` | `sk-` 开头、长度 ≥ 20 的 key |
@@ -150,19 +171,22 @@ macOS / Linux：
 /timeline 40     → 最近 40 条
 ```
 
-预期（TUI 面板）：
+输出示例：
 
 ```text
-────────────────────────────────────────────────
-read       ███████████···········  83ms  ★
-bash       ██████████████████████  350ms  ★
-read       ████··················  41ms
-read       8 次（成功 8，错误 0）  平均 62ms  合计 496ms
+工具调用 3 次，累计 474ms
+
+read       ███████·······················  83ms
+bash       ██████████████████████████████  350ms  ★
+read       ████··························  41ms
+
+按工具汇总（★ = 最慢的调用，8 条以上标 3 条）
+bash       1 次（成功 1，错误 0）   平均 350ms  合计 350ms
+read       2 次（成功 2，错误 0）   平均 62ms   合计 124ms
 Enter / Esc 关闭
-────────────────────────────────────────────────
 ```
 
-最慢的条目标 `★`：8 条及以上标 3 条，2–7 条标 1 条，只有 1 条时不标。只保留最近 200 条。
+最慢的条目标注 `★`：8 条及以上标 3 条，2–7 条标 1 条，只有 1 条时不标。只保留最近 200 条。
 
 ### 6.4 `/undo`：按轮次回滚
 
@@ -175,7 +199,7 @@ Enter / Esc 关闭
 - 该轮里新建的文件会被删除，提示里追加 `删除 Y 个新增文件`。
 - 文件在本轮之后被外部改过，弹三选一：`跳过` / `强制恢复` / `取消`；`Esc` 等同取消，整体不动。
 - 空会话：`没有可撤销的记录（本会话还没有写入历史）`。
-- 上限：每轮最多 15 轮、单文件 1 MB；二进制文件不快照，提示 `未快照：X（二进制文件），该文件不能用 /undo 回滚`。
+- 上限：最多保留最近 15 轮记录、单文件 1 MB；二进制文件不快照，提示 `未快照：X（二进制文件），该文件不能用 /undo 回滚`。
 
 ### 6.5 `/dry-run`：先看后批
 
@@ -201,30 +225,21 @@ Enter / Esc 关闭
 
 ## 7. 演示脚本
 
+一套通用脚本覆盖六个场景：
+
 ```powershell
-node scripts/demo-stale.mjs
+node scripts/demo.mjs           # 全跑
+node scripts/demo.mjs stale     # 单跑；其余场景名：redact / timeline / undo / dry-run / replay
 ```
 
-脚本用事件序列驱动 `stale.ts`，**不需要模型和 API key**，跑完输出：
+脚本直接 `import` `.pi/extensions/*.ts`，喂事件序列并断言输出，**不需要模型和 API key**；每个场景在自己的临时目录里跑，结束自动清理。各命令的实际输出见第 6 节。
 
-```text
-── 第 3 步：Pi 想用 write 覆盖 demo.txt
-  已拦截：文件已被外部修改：demo.txt（9 B → 21 B），第 1 轮读取。请重新 read 该文件后再写入。
-  文件未被修改，仍是：第一版外部改动
-
-── 第 4 步：执行 /stale 查看过期引用
-  demo.txt  9 B → 21 B  第 1 轮读取
-
-演示结论：基于过期内容的写入被拦住，/stale 能列出这条过期引用。
-```
-
-退出码 0 表示拦截生效；1 表示没拦住，需要检查 `stale.ts` 是否被改动。脚本在临时目录里操作，结束自动清理。
+退出码 0 表示断言全过；1 表示有断言失败，`✗` 那行会写期望值与实际值，按对应的 `.ts` 查即可。
 
 ## 8. 交付范围
 
 - 六个扩展命令：`/stale`、`/redact`、`/timeline`、`/undo`、`/dry-run`、`/replay`
 - 本手册与演示脚本
-- 全部改动走 Issue → 分支 → PR 流程，合并进 `main`
 
 不在范围内：修改 Pi 内核行为、打包发布到 npm、Windows 之外的安装脚本适配。
 
@@ -232,18 +247,19 @@ node scripts/demo-stale.mjs
 
 1. **不拦 bash 重定向**：`/stale`、`/undo` 只跟踪 `write` / `edit` 工具。`echo x > a.txt`、`sed -i` 这类通过 bash 改文件的路径既不会被记快照，也拦不住。
 2. **记录不跨会话**：`/stale`、`/undo`、`/dry-run` 的状态都是进程内内存态，`/new` 或重启 Pi 后清空；`/undo` 撤不到上一会话的改动。
-3. **二进制与超大文件**：`/undo` 对二进制文件和 >1 MB 的文件不快照，只能提示不可回滚。
-4. **`/undo` 不还原删除**：本轮里被删除的文件不会恢复（删除动作不在快照范围内）。
+3. **二进制与超大文件**：`/undo` 对二进制文件和 &gt;1 MB 的文件不快照，只能提示不可回滚。
+4. `/undo` **不还原删除**：本轮里被删除的文件不会恢复（删除动作不在快照范围内）。
 5. **换行与 BOM**：`/undo` 按字节还原，会连同原文件的 BOM / CRLF 一起恢复；这是预期行为，不是乱码。
-6. **`/dry-run` 只在空闲时可用**：模型运行中调用会被拒绝，等一轮结束再操作。
-7. **`/replay` 只读**：不回写任何状态，也不能从中恢复会话。
+6. `/dry-run` **只在空闲时可用**：模型运行中调用会被拒绝，等一轮结束再操作。
+7. `/replay` **只读**：不回写任何状态，也不能从中恢复会话。
 
 ## 10. 排错
 
 | 现象 | 原因 | 处理 |
-|------|------|------|
+| --- | --- | --- |
 | `/stale` 等命令不存在 | 项目未被信任，扩展未加载 | 启动时加 `-a`，或首次启动选信任；再 `/reload` |
 | `--version` 不是 1.5.2 | 拉的不是预期分支 | `git switch main && git pull` |
+| 启动报 `ERR_MODULE_NOT_FOUND ... .manifest.json` | 没拉模型目录 | `npm run hydrate:model-data`（需能访问 pi.dev） |
 | 改了扩展没生效 | 没重载 | Pi 里 `/reload` |
 | `/timeline` 提示“还没有工具调用记录” | 本会话还没调用过工具 | 先让 Pi 读个文件再看 |
-| 演示脚本报“未按预期拦截” | `stale.ts` 被改动，或事件名对不上 | `git diff .pi/extensions/stale.ts` 检查 |
+| 演示脚本报断言失败（`✗`） | 对应扩展被改动，或事件名对不上 | 按提示的场景名查对应 `.ts`，如 `git diff .pi/extensions/stale.ts` |
