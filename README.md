@@ -20,6 +20,43 @@ Pi ships with powerful defaults but skips features like sub-agents and plan mode
 
 Use Pi [interactively](packages/coding-agent/docs/usage.md), automate it in [print or JSON mode](packages/coding-agent/docs/cli.md), control it over [RPC](packages/coding-agent/docs/rpc.md), or build apps with the [Pi TypeScript SDK](packages/coding-agent/docs/sdk.md). See [OpenClaw](https://github.com/OpenClaw/OpenClaw) for a real-world integration.
 
+## 课程交付：实践 07 扩展
+
+本仓库是湖南师范大学《软件开发实践》课程的 fork，在 Pi 之上补了 6 个扩展命令，源码都在 `.pi/extensions/`。完整运行说明见 **[docs/runbook.md](docs/runbook.md)**，这里只给最短上手路径。
+
+**环境**：Node.js ≥ 22.19（验证用 22.23.2）+ 真终端（TUI 命令依赖上下键与 Esc）。
+
+**安装与启动**：
+
+```powershell
+npm install --ignore-scripts        # Windows / macOS / Linux 通用
+./pi-test.ps1                       # Windows；macOS、Linux 用 ./pi-test.sh
+./pi-test.ps1 --version             # 输出 1.5.2
+```
+
+**扩展加载**：项目被信任后 `.pi/extensions/*.ts` 自动加载。首次启动选“信任”，或直接 `./pi-test.ps1 -a`；改完扩展在 Pi 里输 `/reload` 重载。项目未受信任时下面六个命令都不存在。
+
+**六个命令**：
+
+| 命令 | 作用 | 触发方式 |
+|------|------|----------|
+| `/stale` | 列出本会话读过但被外部改过的文件，写前拦下并给出处理选项 | `/stale`、`/stale clear` |
+| `/redact` | 发送前把密钥、token、私钥等替换为 `[REDACTED:规则名]` | `/redact`、`/redact on`、`/redact off` |
+| `/timeline` | 最近工具调用耗时条形图，附按工具汇总 | `/timeline`、`/timeline 40` |
+| `/undo` | 按轮次回滚文件改动，冲突时可跳过或强制恢复 | `/undo`、`/undo 2` |
+| `/dry-run` | 先预览再逐项批准 bash、write、edit | `/dry-run on`、`off`、`review`、`list`、`clear` |
+| `/replay` | 只读回放当前分支或指定会话文件 | `/replay`、`/replay <会话.jsonl>` |
+
+**演示脚本**（不需要模型和 API key，直接跑）：
+
+```powershell
+node scripts/demo-stale.mjs
+```
+
+预期输出里能看到 `已拦截：文件已被外部修改：demo.txt（9 B → 21 B），第 1 轮读取。请重新 read 该文件后再写入。`，以及 `/stale` 列出的这条过期引用。
+
+已知限制：不拦 bash 重定向；`/stale`、`/undo`、`/dry-run` 的记录不跨会话；`/undo` 不对二进制和 >1 MB 文件快照。详见 [docs/runbook.md](docs/runbook.md) 第 9 节。
+
 ## Getting started
 
 Install the command-line interface:
