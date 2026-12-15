@@ -29,6 +29,8 @@ npm install --ignore-scripts
 
 `--ignore-scripts` 是必须的：本仓库的依赖安装不跑生命周期脚本，去掉它会在部分机器上触发额外的原生依赖编译。
 
+模型目录快照 `packages/ai/src/providers/data/` 已随仓库提交。缺了它启动会报 `Cannot find module .../providers/data/.manifest.json`；正常检出不会缺，需要刷新时执行 `npm run hydrate:model-data`（要能访问 pi.dev）。
+
 ## 3. 启动与版本确认
 
 Windows：

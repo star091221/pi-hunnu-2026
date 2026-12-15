@@ -20,42 +20,81 @@ Pi ships with powerful defaults but skips features like sub-agents and plan mode
 
 Use Pi [interactively](packages/coding-agent/docs/usage.md), automate it in [print or JSON mode](packages/coding-agent/docs/cli.md), control it over [RPC](packages/coding-agent/docs/rpc.md), or build apps with the [Pi TypeScript SDK](packages/coding-agent/docs/sdk.md). See [OpenClaw](https://github.com/OpenClaw/OpenClaw) for a real-world integration.
 
-## 课程交付：实践 07 扩展
+## 小组扩展（实践 07 交付）
 
-本仓库是湖南师范大学《软件开发实践》课程的 fork，在 Pi 之上补了 6 个扩展命令，源码都在 `.pi/extensions/`。完整运行说明见 **[docs/runbook.md](docs/runbook.md)**，这里只给最短上手路径。
+本仓库是湖南师范大学《软件开发实践》第 19 组的课程仓库，在 Pi 之上补了 6 个扩展命令，源码都在 `.pi/extensions/`。逐条说明与排错见 **[docs/runbook.md](docs/runbook.md)**；改版对比与验收证据见 **[docs/demo.md](docs/demo.md)**。
 
-**环境**：Node.js ≥ 22.19（验证用 22.23.2）+ 真终端（TUI 命令依赖上下键与 Esc）。
+**环境**：Node.js ≥ 22.19（本次用 22.23.2 验证）；需要真终端，TUI 命令依赖上下键与 Esc。
 
-**安装与启动**：
+**安装**：
 
 ```powershell
-npm install --ignore-scripts        # Windows / macOS / Linux 通用
-./pi-test.ps1                       # Windows；macOS、Linux 用 ./pi-test.sh
-./pi-test.ps1 --version             # 输出 1.5.2
+git clone https://github.com/star091221/pi-hunnu-2026.git
+cd pi-hunnu-2026
+npm install --ignore-scripts
 ```
 
-**扩展加载**：项目被信任后 `.pi/extensions/*.ts` 自动加载。首次启动选“信任”，或直接 `./pi-test.ps1 -a`；改完扩展在 Pi 里输 `/reload` 重载。项目未受信任时下面六个命令都不存在。
+`--ignore-scripts` 必须带：只装依赖，不跑生命周期脚本。
 
-**六个命令**：
+模型目录快照 `packages/ai/src/providers/data/` 已随仓库提交，干净检出不需要联网生成；需要刷新时再跑 `npm run hydrate:model-data`（要能访问 pi.dev 的模型目录）。
 
-| 命令 | 作用 | 触发方式 |
-|------|------|----------|
-| `/stale` | 列出本会话读过但被外部改过的文件，写前拦下并给出处理选项 | `/stale`、`/stale clear` |
-| `/redact` | 发送前把密钥、token、私钥等替换为 `[REDACTED:规则名]` | `/redact`、`/redact on`、`/redact off` |
-| `/timeline` | 最近工具调用耗时条形图，附按工具汇总 | `/timeline`、`/timeline 40` |
-| `/undo` | 按轮次回滚文件改动，冲突时可跳过或强制恢复 | `/undo`、`/undo 2` |
-| `/dry-run` | 先预览再逐项批准 bash、write、edit | `/dry-run on`、`off`、`review`、`list`、`clear` |
-| `/replay` | 只读回放当前分支或指定会话文件 | `/replay`、`/replay <会话.jsonl>` |
-
-**演示脚本**（不需要模型和 API key，直接跑）：
+**启动**：
 
 ```powershell
+./pi-test.ps1              # Windows
+./pi-test.ps1 --version    # 期望输出 1.5.2
+./pi-test.sh               # macOS / Linux
+```
+
+`pi-test` 用源码直接启动（`node --import ... packages/coding-agent/src/cli.ts`），不依赖全局安装的 `pi`。
+
+**扩展加载**，两种方式：
+
+- 自动发现：项目被信任后，`.pi/extensions/*.ts` 全部自动加载。首次启动选“信任”，或直接 `./pi-test.ps1 -a`；改完扩展在 Pi 里输 `/reload`，不用退出。
+- 单加载：`./pi-test.ps1 --extension .pi/extensions/stale.ts`（简写 `-e`，可重复传多个），只加载指定扩展，便于单独验证。
+
+项目未被信任时扩展不加载，下面六个命令都不存在。
+
+**六个命令的示例与预期**：
+
+| 命令 | 示例输入 | 预期结果 |
+|------|----------|----------|
+| `/stale` | 让 Pi 读 `demo.txt`；在终端改这个文件；再让 Pi 写。然后输入 `/stale` | 写前被拦：`文件已被外部修改：demo.txt（9 B → 21 B），第 1 轮读取。请重新 read 该文件后再写入。`；`/stale` 列出 `demo.txt  9 B → 21 B  第 1 轮读取` |
+| `/redact` | 输入含 `sk-` 的文本；`/redact off`、`/redact on` | 发送前提示 `已脱敏 N 处敏感内容`，值变成 `[REDACTED:openai_key]`；关闭后原文直通 |
+| `/timeline` | `/timeline`、`/timeline 40` | 面板逐条列出工具耗时条，最慢的标 `★`，底部按工具汇总次数与平均值 |
+| `/undo` | 连续改两个文件后 `/undo`；或 `/undo 2` | `已撤销最近 1 轮：恢复 2 个文件`；该轮新建文件被删时追加 `删除 Y 个新增文件`；空会话提示 `没有可撤销的记录（本会话还没有写入历史）` |
+| `/dry-run` | `/dry-run on` 后让 Pi 写文件，再 `/dry-run review` | 首次调用被拦并记入清单；批准后同参数只执行一次；`/dry-run off` 后直接执行，与原版一致 |
+| `/replay` | `/replay`、`/replay <会话.jsonl>` | 只读分页回放，Enter / Esc 关闭，会话文件字节数不变 |
+
+每个命令的完整边界与文案见 [docs/runbook.md](docs/runbook.md) 第 6 节。
+
+**08 验收命令**（复验人照抄即可）：
+
+```powershell
+# 准备：干净检出到交付版本
+git clone https://github.com/star091221/pi-hunnu-2026.git verify-pi
+cd verify-pi
+git checkout practice06-08-delivery   # 若 tag 未推送，改用 git checkout main
+npm install --ignore-scripts
+./pi-test.ps1 --version               # 期望 1.5.2
+
+# 正常：不依赖模型的自检，跑完应看到写前拦截
 node scripts/demo-stale.mjs
+
+# 正常：启动后扩展是否都在（输入 / 看补全：stale redact timeline undo dry-run replay）
+./pi-test.ps1 -a
+
+# 边界：以下三条在空会话里执行，应给出空态提示而不是报错
+/undo            # 没有可撤销的记录（本会话还没有写入历史）
+/timeline        # 还没有工具调用记录
+/stale           # 没有过期引用（已跟踪 0 个文件）
+
+# 回归：关闭功能后应与原版一致
+/redact off      # 原文直通；/redact on 恢复打码
+/replay          # 只读回放，退出后会话 .jsonl 不变
 ```
 
-预期输出里能看到 `已拦截：文件已被外部修改：demo.txt（9 B → 21 B），第 1 轮读取。请重新 read 该文件后再写入。`，以及 `/stale` 列出的这条过期引用。
-
-已知限制：不拦 bash 重定向；`/stale`、`/undo`、`/dry-run` 的记录不跨会话；`/undo` 不对二进制和 >1 MB 文件快照。详见 [docs/runbook.md](docs/runbook.md) 第 9 节。
+**已知限制**：不拦 bash 重定向（`echo >`、`sed -i` 不走 `write`/`edit`）；`/stale`、`/undo`、`/dry-run` 的记录不跨会话；`/undo` 不对二进制和 >1 MB 文件快照。完整列表见 [docs/runbook.md](docs/runbook.md) 第 9 节。
 
 ## Getting started
 
